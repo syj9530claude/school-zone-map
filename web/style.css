@@ -59,7 +59,13 @@ table.summary td, table.summary th { font-size: 12px; }
 .cx-label small { display: block; font-weight: 700; color: var(--c); font-size: 12px; }
 .cx-label.selected { background: var(--c); color: #fff; }
 .cx-label.selected small { color: #fff; }
-.school-icon {
+.school-switch { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+.school-switch button {
+  font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+}
+.school-switch button.on { background: var(--c, var(--ink)); border-color: var(--c, var(--ink)); color: #fff; font-weight: 600; }
+.school-icon { cursor: pointer;
   background: #111827; color: #fff; border-radius: 6px; padding: 3px 7px;
   font-size: 12px; font-weight: 700; white-space: nowrap; transform: translate(-50%, -50%);
   position: absolute; left: 0; top: 0;

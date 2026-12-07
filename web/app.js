@@ -1,5 +1,5 @@
 /* 광교호수초·매원초 배정 단지 지도 */
-(() => {
+(async () => {
   const Z = window.ZONE_DATA;
   const T = window.TRADE_DATA; // 실거래가 파일이 아직 없으면 null
   const SCHOOL = Object.fromEntries(Z.schools.map((s) => [s.id, s]));
@@ -82,30 +82,39 @@
     return c.kind !== 'etc' || allTradesOf(c).length > 0;
   }
 
-  // ---------- 지도 ----------
-  const map = L.map('map', { zoomControl: true });
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors',
-  }).addTo(map);
+  // ---------- 지도 ---------- (카카오맵, 안 되면 OpenStreetMap: mapview.js)
+  const view = await window.MapView.create('map');
+  document.body.dataset.map = view.kind;
 
   const located = Z.complexes.filter((c) => c.latlng);
   const pts = located.map((c) => c.latlng);
   Z.schools.forEach((s) => s.latlng && pts.push(s.latlng));
-  if (pts.length) map.fitBounds(pts, { padding: [30, 30] });
-  else map.setView([37.281, 127.06], 15);
+  view.fit(pts, { padding: 30 });
 
   // 학교 위치
+  const schoolLayer = view.group();
   for (const s of Z.schools) {
     if (!s.latlng) continue;
-    L.marker(s.latlng, {
-      icon: L.divIcon({ className: '', html: `<div class="school-icon" style="background:${s.color}">🏫 ${esc(s.name)}</div>`, iconSize: [0, 0] }),
-      zIndexOffset: 1000,
-    }).addTo(map);
+    schoolLayer.html(s.latlng,
+      `<div class="school-icon" style="background:${s.color}" title="누르면 ${esc(s.name)} 배정 단지만 보여요">🏫 ${esc(s.name)}</div>`,
+      { z: 100, onClick: () => focusSchool(s.id) });
+  }
+
+  // 학교를 누르면 그 학교 배정 단지만 보이게. 이미 그 학교만 보고 있으면 다시 두 학교 모두.
+  function focusSchool(id) {
+    const only = state.schools.size === 1 && state.schools.has(id);
+    state.schools = only ? new Set(Z.schools.map((s) => s.id)) : new Set([id]);
+    document.querySelectorAll('[data-school]').forEach((el) => { el.checked = state.schools.has(el.dataset.school); });
+    state.selected = null;
+    refresh();
+    // 보이는 단지(와 학교)가 화면에 다 들어오게 맞춘다
+    const pts = located.filter(visible).map((c) => c.latlng);
+    Z.schools.filter((s) => state.schools.has(s.id) && s.latlng).forEach((s) => pts.push(s.latlng));
+    view.fit(pts, { padding: 40, maxZoom: 16 });
   }
 
   // 배정 단지 위치를 감싼 대략적 범위 (실제 학구도 경계가 아님)
-  const hullLayer = L.layerGroup().addTo(map);
+  const hullLayer = view.group();
   function convexHull(points) {
     const p = points.map(([y, x]) => [x, y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     if (p.length < 3) return p;
@@ -128,22 +137,20 @@
     });
   }
   function drawHulls() {
-    hullLayer.clearLayers();
+    hullLayer.clear();
     for (const s of Z.schools) {
       if (!state.schools.has(s.id)) continue;
       const sp = located.filter((c) => c.schools.includes(s.id) && c.kind === 'apt').map((c) => c.latlng);
       if (sp.length < 3) continue;
-      L.polygon(padded(convexHull(sp)), {
-        color: s.color, weight: 2, dashArray: '6 6', fillColor: s.color, fillOpacity: 0.07, interactive: false,
-      }).addTo(hullLayer);
+      hullLayer.polygon(padded(convexHull(sp)), { color: s.color, fillOpacity: 0.07 });
     }
   }
 
   // 단지 마커
-  const markerLayer = L.layerGroup().addTo(map);
+  const markerLayer = view.group();
   const latest = (c) => tradesOf(c)[0] || null;
   function drawMarkers() {
-    markerLayer.clearLayers();
+    markerLayer.clear();
     // 같은 좌표에 여러 단지가 겹치면 살짝 벌려 놓는다
     const seen = new Map();
     for (const c of located) {
@@ -155,10 +162,7 @@
       const t = latest(c);
       const sel = state.selected === c.key ? ' selected' : '';
       const html = `<div class="cx-label${sel}" style="--c:${colorOf(c)}">${esc(c.name)}${t ? `<small>${t.cat === 'offi' ? '오피 ' : ''}${TYPE_LABEL[t.type]} ${amount(t, true)} · ${sizeType(t.area)}㎡</small>` : ''}</div>`;
-      L.marker(ll, {
-        icon: L.divIcon({ className: '', html, iconSize: [0, 0] }),
-        zIndexOffset: sel ? 900 : c.kind === 'apt' ? 100 : 0,
-      }).on('click', () => select(c.key)).addTo(markerLayer);
+      markerLayer.html(ll, html, { z: sel ? 90 : c.kind === 'apt' ? 10 : 1, onClick: () => select(c.key) });
     }
   }
 
@@ -172,6 +176,10 @@
     const counts = Z.schools.map((s) => `${s.name} ${Z.complexes.filter((c) => visible(c) && c.schools.includes(s.id)).length}곳`).join(' · ');
     body.innerHTML = `
       <h2 class="panel-title">배정 단지 목록 · ${TYPE_LABEL[state.type]}</h2>
+      <div class="school-switch" role="group" aria-label="학교 고르기">
+        <button type="button" data-focus="all" class="${state.schools.size > 1 ? 'on' : ''}">두 학교 모두</button>
+        ${Z.schools.map((s) => `<button type="button" data-focus="${s.id}" style="--c:${s.color}" class="${state.schools.size === 1 && state.schools.has(s.id) ? 'on' : ''}">${esc(s.name)}만</button>`).join('')}
+      </div>
       <p class="sub">${counts}<br>단지를 누르면 실거래 내역이 나와요. 가격은 최근 거래 1건 기준이에요.
         점선은 배정 단지 위치를 이은 <b>대략적인 범위</b>예요(공식 경계선 아님).</p>
       ${T ? '' : `<div class="empty">아직 실거래가 자료가 없어요. 공공데이터포털 API 키를 <code>.env</code>에 넣고 <code>node scripts/fetch-trades.mjs</code>를 실행하면 가격이 표시돼요.</div>`}
@@ -185,6 +193,15 @@
           </li>`).join('')}
       </ul>`;
     body.querySelectorAll('li[data-key]').forEach((li) => li.addEventListener('click', () => select(li.dataset.key)));
+    body.querySelectorAll('[data-focus]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.focus;
+      if (id === 'all') {
+        if (state.schools.size > 1) return;
+        focusSchool([...state.schools][0]); // 한 학교만 보던 상태에서 다시 누르면 두 학교 모두로 돌아감
+      } else if (!(state.schools.size === 1 && state.schools.has(id))) {
+        focusSchool(id);
+      }
+    }));
   }
 
   // 평형별 최근 6개월 중간값: 매매 / 전세 / 전세가율 / 월세
@@ -305,7 +322,7 @@
     const c = key && Z.complexes.find((x) => x.key === key);
     if (c) {
       renderDetail(c);
-      if (c.latlng) map.panTo(c.latlng);
+      if (c.latlng) view.panTo(c.latlng);
     } else renderList();
   }
 
