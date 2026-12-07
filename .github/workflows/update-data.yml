@@ -1,0 +1,53 @@
+# 매일 새벽 6시(한국 시간)에 국토부 실거래가를 받아 web/data 에 반영한다.
+# 사이트의 "최신화" 버튼(Cloudflare 함수)이나 Actions 탭의 "Run workflow" 로도 바로 돌릴 수 있다.
+# 필요한 저장소 Secret: DATA_GO_KR_KEY (공공데이터포털 인증키)
+name: 실거래가 최신화
+
+on:
+  schedule:
+    - cron: '0 21 * * *' # UTC 21:00 = 한국 06:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 지난 달 응답은 바뀌지 않으니 캐시해 두고, 최근 2개월만 새로 받는다
+      - uses: actions/cache@v4
+        with:
+          path: data/trades-cache
+          key: trades-cache-${{ github.run_id }}
+          restore-keys: trades-cache-
+
+      - name: 실거래가 받기
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: node scripts/fetch-trades.mjs
+
+      - name: 바뀐 자료 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/trades.js web/data/meta.js
+          if git diff --cached --quiet; then
+            echo "바뀐 내용 없음"
+            exit 0
+          fi
+          git commit -m "실거래가 최신화 $(date '+%Y-%m-%d %H:%M')"
+          git push

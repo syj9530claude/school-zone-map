@@ -4,7 +4,8 @@
   const T = window.TRADE_DATA; // 실거래가 파일이 아직 없으면 null
   const SCHOOL = Object.fromEntries(Z.schools.map((s) => [s.id, s]));
   // 예전 형식(매매만 있던 파일)도 읽히게 type 기본값을 매매로
-  if (T) T.trades.forEach((t) => { t.type = t.type || 'sale'; });
+  if (T) T.trades.forEach((t) => { t.type = t.type || 'sale'; t.cat = t.cat || 'apt'; });
+  const CAT_LABEL = { apt: '아파트', offi: '오피스텔' };
 
   document.getElementById('zoneSource').textContent = Z.source;
 
@@ -14,7 +15,7 @@
   const state = {
     type: 'jeonse',
     schools: new Set(['hosu', 'maewon']),
-    onlyApt: true,
+    cat: 'apt', // apt / offi / all
     area: 'all',
     period: 36,
     selected: null,
@@ -67,12 +68,18 @@
   // 지금 고른 거래유형·기간·평형에 맞는 거래 (최신순)
   function tradesOf(c, type = state.type) {
     const from = periodStart();
-    return allTradesOf(c).filter((t) => t.type === type && t.date >= from && areaOk(t.area));
+    return allTradesOf(c).filter((t) => t.type === type && catOk(t) && t.date >= from && areaOk(t.area));
   }
+  const catOk = (t) => state.cat === 'all' || t.cat === state.cat;
+  // 단지를 보여 줄지: 고른 종류의 단지이거나, 그 종류의 거래가 있는 단지 (주상복합은 아파트 단지에 오피스텔 거래가 붙기도 함)
+  const hasCat = (c, cat) => allTradesOf(c).some((t) => t.cat === cat);
   function visible(c) {
     if (!c.schools.some((s) => state.schools.has(s))) return false;
-    if (state.onlyApt && c.kind !== 'apt') return false;
-    return true;
+    // 교육청 자료엔 아파트로 적혔지만 실제 거래가 전부 오피스텔인 주상복합(해링턴타워 등)은 오피스텔 쪽에서 보여 준다
+    const offiOnly = !hasCat(c, 'apt') && hasCat(c, 'offi');
+    if (state.cat === 'apt') return c.kind === 'apt' && !offiOnly;
+    if (state.cat === 'offi') return c.kind === 'officetel' || hasCat(c, 'offi');
+    return c.kind !== 'etc' || allTradesOf(c).length > 0;
   }
 
   // ---------- 지도 ----------
@@ -147,7 +154,7 @@
       const ll = [c.latlng[0] - n * 0.00025, c.latlng[1]];
       const t = latest(c);
       const sel = state.selected === c.key ? ' selected' : '';
-      const html = `<div class="cx-label${sel}" style="--c:${colorOf(c)}">${esc(c.name)}${t ? `<small>${TYPE_LABEL[t.type]} ${amount(t, true)} · ${sizeType(t.area)}㎡</small>` : ''}</div>`;
+      const html = `<div class="cx-label${sel}" style="--c:${colorOf(c)}">${esc(c.name)}${t ? `<small>${t.cat === 'offi' ? '오피 ' : ''}${TYPE_LABEL[t.type]} ${amount(t, true)} · ${sizeType(t.area)}㎡</small>` : ''}</div>`;
       L.marker(ll, {
         icon: L.divIcon({ className: '', html, iconSize: [0, 0] }),
         zIndexOffset: sel ? 900 : c.kind === 'apt' ? 100 : 0,
@@ -183,18 +190,22 @@
   // 평형별 최근 6개월 중간값: 매매 / 전세 / 전세가율 / 월세
   function summaryTable(c) {
     const from = monthsAgo(6);
-    const recent = allTradesOf(c).filter((t) => t.date >= from);
+    const recent = allTradesOf(c).filter((t) => t.date >= from && catOk(t));
     if (!recent.length) return '';
-    const sizes = [...new Set(recent.map((t) => sizeType(t.area)))].sort((a, b) => a - b);
-    const rows = sizes.map((p) => {
-      const of = (type) => recent.filter((t) => t.type === type && sizeType(t.area) === p);
+    // 아파트와 오피스텔은 같은 면적이어도 시세가 달라서 따로 묶는다
+    const mixed = new Set(recent.map((t) => t.cat)).size > 1;
+    const groups = [...new Set(recent.map((t) => `${t.cat}|${sizeType(t.area)}`))]
+      .map((g) => g.split('|')).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
+    const rows = groups.map(([cat, ps]) => {
+      const p = Number(ps);
+      const of = (type) => recent.filter((t) => t.type === type && t.cat === cat && sizeType(t.area) === p);
       const sale = median(of('sale').map((t) => t.price));
       const js = median(of('jeonse').map((t) => t.deposit));
       const ws = of('wolse');
       const wsDep = median(ws.map((t) => t.deposit));
       const wsRent = median(ws.map((t) => t.rent));
       const ratio = sale && js ? `${Math.round((js / sale) * 100)}%` : '-';
-      return `<tr><td>${p}㎡<br><span class="meta">약 ${approxPyeong(p)}평</span></td><td>${sale ? won(sale) : '-'}</td><td>${js ? won(js) : '-'}</td><td>${ratio}</td><td>${ws.length ? `${shortWon(wsDep)}/${wsRent}` : '-'}</td></tr>`;
+      return `<tr><td>${mixed ? `<span class="meta">${CAT_LABEL[cat]}</span><br>` : ''}${p}㎡<br><span class="meta">약 ${approxPyeong(p)}평</span></td><td>${sale ? won(sale) : '-'}</td><td>${js ? won(js) : '-'}</td><td>${ratio}</td><td>${ws.length ? `${shortWon(wsDep)}/${wsRent}` : '-'}</td></tr>`;
     }).join('');
     return `
       <h3>평형별 시세 (최근 6개월 중간값)</h3>
@@ -245,13 +256,14 @@
       if (t.contractType === '갱신' && t.preDeposit) bits.push(`종전 ${t.preRent ? `${shortWon(t.preDeposit)}/${t.preRent}` : shortWon(t.preDeposit)}`);
       if (bits.length) extra = `<br><span class="meta">${esc(bits.join(' · '))}</span>`;
     }
+    if (state.cat === 'all' && t.cat === 'offi') extra += '<br><span class="meta">오피스텔</span>';
     return `<tr><td>${t.date}</td><td>${sizeType(t.area)}㎡<br><span class="meta">약 ${approxPyeong(t.area)}평</span></td><td>${t.floor}</td><td><b>${amount(t)}</b>${extra}</td></tr>`;
   }
 
   function renderDetail(c) {
     const trades = tradesOf(c);
     const all = allTradesOf(c);
-    const molitNames = [...new Set(all.map((t) => t.aptNm))];
+    const molitNames = [...new Set(all.map((t) => `${t.aptNm}(${CAT_LABEL[t.cat]})`))];
     const built = all.find((t) => t.buildYear)?.buildYear;
     const priceHead = state.type === 'sale' ? '가격' : state.type === 'jeonse' ? '보증금' : '보증금/월세';
     body.innerHTML = `
@@ -268,9 +280,11 @@
       <h3>${TYPE_LABEL[state.type]} 실거래 ${trades.length ? `(${trades.length}건)` : ''}</h3>
       ${!T ? `<div class="empty">실거래가 자료를 아직 받지 않았어요.</div>`
         : !trades.length ? `<div class="empty">${all.length
-            ? `선택한 기간·평형에는 ${TYPE_LABEL[state.type]} 거래가 없어요. 위쪽에서 거래유형이나 필터를 바꿔 보세요.`
-            : c.kind !== 'apt' ? '오피스텔·상가·주택은 아파트 실거래가 자료에 없어요.'
-            : '국토부 아파트 매매·전월세 자료에 이 지번의 거래가 없어요. 오피스텔로 신고되는 주상복합이거나 임대 단지일 수 있어요.'}</div>`
+            ? (state.cat !== 'all' && !all.some(catOk)
+              ? `이 단지는 ${CAT_LABEL[state.cat]} 거래가 없고 ${CAT_LABEL[all[0].cat]} 거래만 있어요. 위쪽에서 "${CAT_LABEL[all[0].cat]}"을 골라 보세요.`
+              : `선택한 기간·평형에는 ${TYPE_LABEL[state.type]} 거래가 없어요. 위쪽에서 거래유형이나 필터를 바꿔 보세요.`)
+            : c.kind === 'etc' ? '상가·주택·시설은 아파트·오피스텔 실거래 자료에 없어요.'
+            : '국토부 아파트·오피스텔 실거래 자료에 이 지번의 거래가 없어요. 임대 단지일 수 있어요.'}</div>`
         : `${chartSvg([...trades].reverse())}
           <table class="trades">
             <thead><tr><th>계약일</th><th>전용</th><th>층</th><th>${priceHead}</th></tr></thead>
@@ -310,7 +324,7 @@
     el.checked ? state.schools.add(el.dataset.school) : state.schools.delete(el.dataset.school);
     refresh();
   }));
-  document.getElementById('onlyApt').addEventListener('change', (e) => { state.onlyApt = e.target.checked; refresh(); });
+  document.getElementById('catFilter').addEventListener('change', (e) => { state.cat = e.target.value; refresh(); });
   document.getElementById('areaFilter').addEventListener('change', (e) => { state.area = e.target.value; refresh(); });
   document.getElementById('periodFilter').addEventListener('change', (e) => { state.period = Number(e.target.value); refresh(); });
 
