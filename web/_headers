@@ -1,8 +1,0 @@
-# Cloudflare Pages 응답 헤더
-# 실거래 자료는 매일 바뀌니 브라우저가 항상 새 버전인지 확인하게 한다
-/data/*
-  Cache-Control: no-cache
-
-/*
-  X-Robots-Tag: noindex, nofollow
-  Referrer-Policy: strict-origin-when-cross-origin

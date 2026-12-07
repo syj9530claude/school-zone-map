@@ -1,0 +1,38 @@
+# web 폴더를 GitHub Pages 에 올린다.
+# - main 에 push 하면 자동 실행
+# - "실거래가 최신화" 워크플로가 자료를 바꾼 뒤에도 불러서 실행
+#   (워크플로가 GITHUB_TOKEN 으로 push 한 커밋은 push 이벤트를 다시 일으키지 않기 때문)
+name: GitHub Pages 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # 최신화 직후 불릴 때도 방금 올린 커밋을 받도록 항상 main 의 최신 상태를 쓴다
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

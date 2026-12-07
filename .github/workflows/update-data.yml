@@ -1,5 +1,5 @@
-# 매일 새벽 6시(한국 시간)에 국토부 실거래가를 받아 web/data 에 반영한다.
-# 사이트의 "최신화" 버튼(Cloudflare 함수)이나 Actions 탭의 "Run workflow" 로도 바로 돌릴 수 있다.
+# 매일 새벽 6시(한국 시간)에 국토부 실거래가를 받아 web/data 에 반영하고 GitHub Pages 에 다시 올린다.
+# 사이트의 "최신화" 버튼은 이 워크플로의 실행 화면을 연다 → "Run workflow" 를 누르면 바로 돌아간다.
 # 필요한 저장소 Secret: DATA_GO_KR_KEY (공공데이터포털 인증키)
 name: 실거래가 최신화
 
@@ -51,3 +51,11 @@ jobs:
           fi
           git commit -m "실거래가 최신화 $(date '+%Y-%m-%d %H:%M')"
           git push
+
+  deploy:
+    needs: update
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
