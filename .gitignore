@@ -1,0 +1,4 @@
+.env
+node_modules/
+data/suwon_school_zone_raw.csv
+data/trades-cache/

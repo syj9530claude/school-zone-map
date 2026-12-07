@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>광교호수초·매원초 배정 단지 지도</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>광교호수초 · 매원초 배정 단지 지도</h1>
+    <div class="filters">
+      <div class="seg" role="radiogroup" aria-label="거래 유형">
+        <label><input type="radio" name="dealType" value="jeonse" checked /><span>전세</span></label>
+        <label><input type="radio" name="dealType" value="wolse" /><span>월세</span></label>
+        <label><input type="radio" name="dealType" value="sale" /><span>매매</span></label>
+      </div>
+      <label><input type="checkbox" data-school="hosu" checked /> <span class="dot hosu"></span>광교호수초</label>
+      <label><input type="checkbox" data-school="maewon" checked /> <span class="dot maewon"></span>매원초</label>
+      <label><input type="checkbox" id="onlyApt" checked /> 아파트만</label>
+      <select id="areaFilter" title="전용면적">
+        <option value="all">전체 평형</option>
+        <option value="0-60">전용 60㎡ 이하</option>
+        <option value="60-85">전용 60~85㎡</option>
+        <option value="85-999">전용 85㎡ 초과</option>
+      </select>
+      <select id="periodFilter" title="거래 기간">
+        <option value="12">최근 1년</option>
+        <option value="24">최근 2년</option>
+        <option value="36" selected>최근 3년</option>
+        <option value="999">전체</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div id="map"></div>
+    <aside id="panel">
+      <div id="panelBody"></div>
+    </aside>
+  </main>
+
+  <footer class="note">
+    통학구역: <span id="zoneSource"></span>. 실제 배정은 해마다 수원교육지원청 고시로 정해지니 입학·전학 전에 꼭 교육지원청에 확인하세요.
+    실거래가: 국토교통부 아파트 매매·전월세 실거래가 공개 자료(매매는 신고 후 최대 30일, 전월세는 계약 후 30일 안에 신고되어 늦게 반영될 수 있어요). 매물은 네이버부동산 링크로 확인하세요.
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data/complexes.js"></script>
+  <script src="data/trades.js" onerror="window.TRADE_DATA = null"></script>
+  <script src="app.js"></script>
+</body>
+</html>
